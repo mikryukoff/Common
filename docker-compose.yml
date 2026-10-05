@@ -54,8 +54,8 @@ services:
     ports:
       - "127.0.0.1:8001:8000"
     volumes:
+      # data/ includes LOGS_OUTPUT_PATH=data/logs (security audit jsonl).
       - ./data:/app/data
-      - ./logs:/app/logs
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
       interval: 30s

@@ -82,7 +82,8 @@ deploy/                     # nginx / certbot / скрипты сервера
 необходимости:
 
 - `000-core.mdc` — стиль, запреты, git (always apply).
-- `100-python.mdc` — импорты, логирование, обработка ошибок.
+- `100-python.mdc` — импорты, логирование (`get_logger`, structured JSON,
+  compact 4xx, redaction), обработка ошибок.
 - `110-fastapi.mdc` — роутеры, схемы, DI, auth.
 - `120-domain.mdc` — правила чистого доменного слоя.
 - `200-tests.mdc` — pytest, фикстуры, маркеры.

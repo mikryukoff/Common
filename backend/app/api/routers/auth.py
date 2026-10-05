@@ -54,6 +54,8 @@ async def login(
         ip=ip,
     )
     if isinstance(result, ForcePasswordChange):
+        # Intentional contract exception: 403 + change_password_token body while
+        # clearing auth cookies (see .cursor/rules/110-fastapi.mdc).
         force_response = JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
             content=ForcePasswordResponse(

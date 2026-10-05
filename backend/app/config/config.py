@@ -25,9 +25,11 @@ class Database:
 
 @dataclass(frozen=True, slots=True)
 class Logger:
-    """Каталог файловых логов."""
+    """Каталог audit-логов и флаги HTTP-детализации."""
 
     logs_path: str
+    log_body_enabled: bool
+    log_verbose_http: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,7 +168,12 @@ def load_config(path: str | None = None) -> Config:
             db_name=env("DB_NAME"),
             db_port=env("DB_PORT"),
         ),
-        logger=Logger(logs_path=env("LOGS_OUTPUT_PATH", "data/logs")),
+        logger=Logger(
+            # Align with ./data:/app/data — not a separate ./logs mount.
+            logs_path=env("LOGS_OUTPUT_PATH", "data/logs"),
+            log_body_enabled=env.bool("LOG_BODY_ENABLED", False),
+            log_verbose_http=env.bool("LOG_VERBOSE_HTTP", False),
+        ),
         user_data=UserData(
             base_path=env("DATA_BASE_PATH", "data"),
             uploads_path=env("UPLOADS_PATH", "data/uploads"),

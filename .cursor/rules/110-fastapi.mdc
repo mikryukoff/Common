@@ -23,6 +23,13 @@ alwaysApply: false
 ## Responses and errors
 - Return `ErrorResponse` via `register_exception_handlers`.
 - Never return a raw `dict` instead of the contract.
+- `response_model` and route return types must be Pydantic schemas from
+  `api/schemas/` — never ORM models. Using ORM types in DI parameters or
+  handler annotations (e.g. `UserORM = Depends(get_current_user)`) is fine.
+- **Exception — force password change:** `POST /auth/login` may return
+  `JSONResponse` with status 403 and `ForcePasswordResponse` body when the
+  user must change a temporary password. Auth cookies must be cleared on that
+  response. All other error paths use `ApplicationError` / `ErrorResponse`.
 
 ## Examples
 ```python

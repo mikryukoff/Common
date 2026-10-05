@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import time
 import uuid
@@ -20,7 +19,7 @@ from backend.app.security.tokens import (
     decode_access_token,
     decode_refresh_token,
 )
-from backend.app.shared.log_redaction import truncate_str
+from backend.app.shared.log_redaction import mask_sensitive_data, truncate_str
 from backend.app.shared.request_log_context import user_log_key_var
 from backend.app.shared.user_log_key import format_user_log_key
 
@@ -65,8 +64,8 @@ class StructuredLogger:
         self.logs_path = Path(self.config.logger.logs_path)
         self._is_configured = False
         self.request_id_ctx: ContextVar[str] = ContextVar("request_id", default="N/A")
-        self.log_body_enabled = os.getenv("LOG_BODY_ENABLED", "false").lower() == "true"
-        self.log_verbose_http = os.getenv("LOG_VERBOSE_HTTP", "false").lower() == "true"
+        self.log_body_enabled = bool(self.config.logger.log_body_enabled)
+        self.log_verbose_http = bool(self.config.logger.log_verbose_http)
 
     def _append_user_app_line(self, message) -> None:
         rec = message.record
@@ -136,7 +135,7 @@ class StructuredLogger:
         is_success_status = isinstance(status_code, int) and status_code < 400
         compact_http = is_request_handled and is_success_status
 
-        log_data = {
+        log_data: dict[str, Any] = {
             "message": message,
             "timestamp": record["time"].strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
             "level": record["level"].name,
@@ -149,6 +148,10 @@ class StructuredLogger:
             "error_type": record["extra"].get("error_type", "N/A"),
             "error_message": record["extra"].get("error_message", "N/A"),
         }
+
+        module = record["extra"].get("module")
+        if module:
+            log_data["module"] = module
 
         if message == "Security audit event":
             log_data["audit_user_id"] = record["extra"].get("user_id", "N/A")
@@ -279,21 +282,11 @@ class StructuredLogger:
         return masked
 
     def mask_cookies(self, cookies: dict[str, str]) -> dict[str, str]:
+        # Never log cookie values (auth/session or third-party credentials).
         return {key: "***MASKED***" for key in cookies}
 
     def mask_sensitive_data(self, data: Any) -> Any:
-        sensitive_fields = {"password", "token", "secret", "key"}
-        if isinstance(data, dict):
-            masked = {}
-            for key, value in data.items():
-                if any(item in key.lower() for item in sensitive_fields):
-                    masked[key] = "***MASKED***"
-                else:
-                    masked[key] = self.mask_sensitive_data(value)
-            return masked
-        if isinstance(data, list):
-            return [self.mask_sensitive_data(item) for item in data]
-        return data
+        return mask_sensitive_data(data)
 
     def make_middleware(self):
         cfg = self.config
@@ -301,12 +294,20 @@ class StructuredLogger:
         async def logging_middleware(request: Request, call_next):
             request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
             request.state.request_id = request_id
-            body = await request.body()
 
-            async def receive():
-                return {"type": "http.request", "body": body, "more_body": False}
+            # Buffer body only when body logging is enabled (replay for extract).
+            if self.log_body_enabled:
+                body = await request.body()
 
-            request._receive = receive
+                async def receive() -> dict[str, Any]:
+                    return {
+                        "type": "http.request",
+                        "body": body,
+                        "more_body": False,
+                    }
+
+                request._receive = receive
+
             ukey = _user_log_key_from_request(request, cfg)
             t_user = user_log_key_var.set(ukey)
             token = self.set_request_id(request_id)

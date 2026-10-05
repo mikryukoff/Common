@@ -14,13 +14,33 @@ def _request_id(request: Request) -> str:
     return getattr(request.state, "request_id", "N/A")
 
 
-async def _bind_error_context(
+def _bind_compact(
     slog: StructuredLogger,
     request: Request,
     *,
     status_code: int,
     exc: Exception,
 ) -> Any:
+    """Minimal bind for expected client errors — no body/headers/cookies."""
+    return slog.logger.bind(
+        request_id=_request_id(request),
+        method=request.method,
+        path=request.url.path,
+        status_code=status_code,
+        error_type=type(exc).__name__,
+        error_message=str(exc),
+        error_code=getattr(exc, "error_code", "N/A"),
+    )
+
+
+async def _bind_verbose_error_context(
+    slog: StructuredLogger,
+    request: Request,
+    *,
+    status_code: int,
+    exc: Exception,
+) -> Any:
+    """Richer context for 5xx / validation — may extract body when enabled."""
     return slog.logger.bind(
         request_id=_request_id(request),
         method=request.method,
@@ -42,15 +62,28 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request, exc: ApplicationError
     ) -> JSONResponse:
         slog = get_structured_logger()
-        bound_logger = await _bind_error_context(
-            slog, request, status_code=exc.status_code, exc=exc
-        )
-        bound_logger.warning(
-            "Application error. path={} error_code={} message={}",
-            request.url.path,
-            exc.error_code,
-            exc.message,
-        )
+        if exc.status_code < 500:
+            # Expected 4xx: compact DEBUG/INFO — no body/header extraction.
+            bound_logger = _bind_compact(
+                slog, request, status_code=exc.status_code, exc=exc
+            )
+            log_fn = bound_logger.debug if exc.status_code == 404 else bound_logger.info
+            log_fn(
+                "Application error. path={} error_code={} message={}",
+                request.url.path,
+                exc.error_code,
+                exc.message,
+            )
+        else:
+            bound_logger = await _bind_verbose_error_context(
+                slog, request, status_code=exc.status_code, exc=exc
+            )
+            bound_logger.warning(
+                "Application error. path={} error_code={} message={}",
+                request.url.path,
+                exc.error_code,
+                exc.message,
+            )
         payload = ErrorResponse(
             error=exc.error_code,
             status_code=exc.status_code,
@@ -72,7 +105,7 @@ def register_exception_handlers(app: FastAPI) -> None:
                 Exception: lambda e: str(e),
             },
         )
-        bound_logger = await _bind_error_context(
+        bound_logger = await _bind_verbose_error_context(
             slog, request, status_code=422, exc=exc
         )
         bound_logger.warning(
@@ -94,7 +127,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request, exc: Exception
     ) -> JSONResponse:
         slog = get_structured_logger()
-        bound_logger = await _bind_error_context(
+        bound_logger = await _bind_verbose_error_context(
             slog,
             request,
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
