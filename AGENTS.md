@@ -31,7 +31,7 @@ docker compose up -d --build
 
 ## Карта репозитория
 
-```
+```text
 backend/app/api/            # HTTP-слой: роутеры, схемы, DI, обработчики ошибок
 backend/app/application/    # сервисы: оркестрация use-case'ов, транзакции, jobs
 backend/app/domain/         # чистая бизнес-логика (без фреймворков и I/O)
@@ -89,3 +89,37 @@ deploy/                     # nginx / certbot / скрипты сервера
 - `200-tests.mdc` — pytest, фикстуры, маркеры.
 - `210-migrations.mdc` — Alembic, работа с БД через репозитории.
 - `300-docker.mdc` — Dockerfile, docker-compose, .dockerignore.
+
+## Правила Claude
+
+- CLAUDE.md — однострочный мост @AGENTS.md для Claude Code.
+- .claude/rules/*.md — детальные правила для Claude Code, загружаются по
+paths:
+  - 000-core.md — стиль, запреты, git (без paths, всегда включён).
+  - 100-python.md — импорты, логирование (get_logger, structured JSON, compact 4xx, redaction), обработка ошибок.
+  - 110-fastapi.md — роутеры, схемы, DI, auth.
+  - 120-domain.md — правила чистого доменного слоя.
+  - 200-tests.md — pytest, фикстуры, маркеры.
+  - 210-migrations.md — Alembic, работа с БД через репозитории.
+  - 300-docker.md — Dockerfile, docker-compose, .dockerignore.
+
+## Semantic Search with Sema
+
+This project is indexed by Sema. Use `search_code` from the Sema MCP server
+BEFORE reading files or running broad `grep` searches.
+
+Workflow:
+
+1. Start with `search_code` using a natural-language query about the intent
+   (e.g., "where is the payment confirmation handled?"). It returns
+   signatures only (~150 tokens), not whole files.
+2. If you need the full source of a matched symbol, call `get_code` for that
+   specific file/range.
+3. Use `check_reuse` before writing a new helper — it checks whether a
+   similar function already exists.
+4. Use `repo_map` for a high-level structural overview when you are new to
+   the repository.
+
+Do not fall back to `grep` or `rg` for conceptual questions; use
+`search_code` first. `grep` remains appropriate for exact literal matches
+(e.g., a specific error string).
