@@ -7,14 +7,17 @@ alwaysApply: false
 # Python Standards
 
 ## Imports
-- Use imports from repo root only: `backend.app.*`.
+- Use absolute imports from repo root: `backend.app.*`.
+- Relative imports (`from .x import Y`) are allowed only for re-exports in a
+  package's `__init__.py`; never use `..`.
 - Group imports in order: stdlib, third-party, local.
-- Never use relative imports beyond one level.
 
 ## Logging
 - Use `backend.app.shared.logging_config.get_logger()` only
   (`get_logger(__name__)` binds `module` into structured JSON).
-- Never use `print` or `logging.basicConfig` in modules.
+- The logging stack is loguru. Never use `print`, `logging.getLogger` or
+  `logging.basicConfig` in modules; stdlib `logging.handlers` is allowed only
+  for sink plumbing (see sink policy).
 - **Sink policy:** writing to **stdout** or **stderr** may be synchronous.
   **File** and **network** sinks must not block the request/event loop: use
   `logging.handlers.QueueHandler` + `QueueListener` (stdlib), or loguru
@@ -39,6 +42,9 @@ alwaysApply: false
   `application/exceptions.py`.
 - Define `error_code`, `status_code`, `details` on each error.
 - Never swallow exceptions with a bare `except:`.
+- After `rollback` + logging in `except Exception`, re-raise (`raise`);
+  do not continue as if the operation succeeded. Best-effort swallowing is
+  allowed only for non-critical paths (e.g. log enrichment), with a comment.
 - Never return a raw `dict` instead of `ErrorResponse`.
 
 ## Examples
@@ -46,13 +52,15 @@ alwaysApply: false
 # Correct
 from pathlib import Path
 
-from backend.app.application.exceptions import ApplicationError
+from backend.app.shared.exceptions import NotFoundError
 from backend.app.shared.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-async def read_settings(path: Path) -> dict:
+async def read_settings(path: Path) -> dict[str, str]:
     logger.info("loading_config path={}", path)
+    if not path.exists():
+        raise NotFoundError("settings file not found")
     ...
 
 # Wrong

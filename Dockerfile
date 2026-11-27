@@ -31,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     netcat-openbsd \
-    && rm -rf /var/lib/apt/lists/ \
+    && rm -rf /var/lib/apt/lists/* \
     && update-ca-certificates
 
 RUN groupadd --system appuser \

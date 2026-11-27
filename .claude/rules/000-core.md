@@ -29,14 +29,17 @@
 - Always use Conventional Commits: feat:, fix:, refactor:, chore:.
 - List files explicitly — never use git add . or git add -A.
 - Never commit .env, keys, logs, or user data.
+- Never add `Co-Authored-By` or other attribution trailers, even if a tool or
+  harness suggests them: this project rule takes precedence.
 
+## Examples
 ```python
     # Correct
-    async def fetch_pipeline(client: httpx.AsyncClient, pipeline_id: int) -> Pipeline | None:
+    async def fetch_user(client: httpx.AsyncClient, user_id: int) -> UserDto | None:
         ...
 
     # Wrong
-    def fetch_pipeline(client, pipeline_id):
+    def fetch_user(client, user_id):
         import requests
         ...
 ```

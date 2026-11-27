@@ -1,0 +1,7 @@
+
+[mcp_servers.sema]
+enabled = true
+command = 'C:\Users\Денис\.local\bin\sema.EXE'
+args = ["serve", "--project", 'D:\Programming\Python\Common']
+startup_timeout_sec = 15.0
+tool_timeout_sec = 60.0

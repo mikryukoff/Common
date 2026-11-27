@@ -12,7 +12,7 @@ from fastapi import Request
 from loguru import logger
 from starlette.responses import Response
 
-from backend.app.config import load_config
+from backend.app.config import Config, load_config
 from backend.app.security.tokens import (
     ACCESS_COOKIE_NAME,
     REFRESH_COOKIE_NAME,
@@ -26,7 +26,7 @@ from backend.app.shared.user_log_key import format_user_log_key
 Logger = type(logger)
 
 
-def _user_log_key_from_request(request: Request, cfg) -> str:
+def _user_log_key_from_request(request: Request, cfg: Config) -> str:
     def _format_from_payload(payload: dict[str, Any]) -> str:
         uid = int(payload["sub"])
         uname = payload.get("username")

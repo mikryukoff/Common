@@ -48,7 +48,15 @@ deploy/                     # nginx / certbot / скрипты сервера
 ```
 
 **Правило зависимостей:** `api → application → domain ← infrastructure`.
-Никаких обратных импортов: `domain` не знает про FastAPI и БД.
+`application` оркестрирует и **может** импортировать `infrastructure`
+(репозитории, ORM-модели, фабрика сессий) — доступ к БД только через
+репозитории. Обратных импортов нет: `domain` не знает про FastAPI и БД,
+`infrastructure` не импортирует `application` и `api`, `application` не
+импортирует `api`.
+
+Исключение: `shared/logging_config.py` зависит от FastAPI/Starlette (middleware
+логирования запросов) и от `security.tokens`; новые зависимости `shared` от
+фреймворков не добавлять.
 
 ## Назначение слоёв
 
@@ -76,37 +84,34 @@ deploy/                     # nginx / certbot / скрипты сервера
 `ENVIRONMENT=production` блокирует дефолтные секреты и небезопасные флаги.
 Не ослаблять это «для удобства».
 
-## Правила Cursor
+## Инструкции для агентов
 
-Детальные правила вынесены в `.cursor/rules/` и подгружаются по мере
-необходимости:
+Этот файл — общая инструкция Codex для всего репозитория. Перед работой с
+затронутыми файлами прочитай соответствующие правила из `.codex/rules/`:
 
-- `000-core.mdc` — стиль, запреты, git (always apply).
-- `100-python.mdc` — импорты, логирование (`get_logger`, structured JSON,
-  compact 4xx, redaction), обработка ошибок.
-- `110-fastapi.mdc` — роутеры, схемы, DI, auth.
-- `120-domain.mdc` — правила чистого доменного слоя.
-- `200-tests.mdc` — pytest, фикстуры, маркеры.
-- `210-migrations.mdc` — Alembic, работа с БД через репозитории.
-- `300-docker.mdc` — Dockerfile, docker-compose, .dockerignore.
+- `000-core.md` — всегда: стиль, запреты и Git.
+- `100-python.md` — любой Python-код: импорты, логирование и ошибки.
+- `110-fastapi.md` — `backend/app/api/**`: роутеры, схемы, DI и auth.
+- `120-domain.md` — `backend/app/domain/**`: чистый доменный слой.
+- `200-tests.md` — `backend/tests/**`: pytest, фикстуры и маркеры.
+- `210-migrations.md` — `backend/alembic/**` и изменения доступа к БД:
+  Alembic и репозитории.
+- `300-docker.md` — Dockerfile, compose и `.dockerignore`.
 
-## Правила Claude
+Codex автоматически применяет только `AGENTS.md`; `.codex/rules/` —
+репозиторный каталог правил, который этот файл предписывает читать по области
+изменений. Правила в `.codex/rules/` синхронизированы с `.cursor/rules/` и
+`.claude/rules/`; при изменении соглашения обновляй все три дерева.
 
-- CLAUDE.md — однострочный мост @AGENTS.md для Claude Code.
-- .claude/rules/*.md — детальные правила для Claude Code, загружаются по
-paths:
-  - 000-core.md — стиль, запреты, git (без paths, всегда включён).
-  - 100-python.md — импорты, логирование (get_logger, structured JSON, compact 4xx, redaction), обработка ошибок.
-  - 110-fastapi.md — роутеры, схемы, DI, auth.
-  - 120-domain.md — правила чистого доменного слоя.
-  - 200-tests.md — pytest, фикстуры, маркеры.
-  - 210-migrations.md — Alembic, работа с БД через репозитории.
-  - 300-docker.md — Dockerfile, docker-compose, .dockerignore.
+Для навигации по коду используй `.agents/skills/sema-code-navigation/SKILL.md`,
+когда Sema MCP доступен в текущей сессии.
 
 ## Semantic Search with Sema
 
-This project is indexed by Sema. Use `search_code` from the Sema MCP server
-BEFORE reading files or running broad `grep` searches.
+This project may be indexed by Sema. When its MCP tools are available, use
+`search_code` before reading files or running broad text searches. If they are
+not available in the current Codex session, continue with normal repository
+navigation; do not imply that Sema was used.
 
 Workflow:
 
@@ -120,6 +125,10 @@ Workflow:
 4. Use `repo_map` for a high-level structural overview when you are new to
    the repository.
 
-Do not fall back to `grep` or `rg` for conceptual questions; use
-`search_code` first. `grep` remains appropriate for exact literal matches
-(e.g., a specific error string).
+Do not fall back to text search for conceptual questions while Sema is
+available; use `search_code` first. Exact literal matches and negative checks
+("no imports of X in layer Y") may use text search, since semantic search is
+unreliable for proving absence.
+
+If `repo_map` shows `function unknown`, the index is stale — run
+`sema index .`.

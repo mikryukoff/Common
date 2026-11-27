@@ -73,3 +73,4 @@ async def ensure_admin_user_from_env() -> None:
         except Exception:
             await users.rollback()
             log.exception("Failed to bootstrap admin user from env")
+            raise
