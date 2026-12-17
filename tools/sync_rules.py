@@ -8,7 +8,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def sync(*, check: bool) -> list[Path]:
     differences = []
-    for source in sorted((ROOT / ".codex/rules").glob("[0-9]*.md")):
+    sources = sorted((ROOT / ".codex/rules").glob("[0-9]*.md"))
+    if not sources:
+        raise FileNotFoundError(f"No source rules in {ROOT / '.codex/rules'}")
+    for source in sources:
         text = source.read_text(encoding="utf8")
         body = text[text.index("# ") :]
         for folder, ext in [(".claude", "md"), (".cursor", "mdc")]:

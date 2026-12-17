@@ -29,6 +29,13 @@ def test_generated_layout(profile: str) -> None:
     assert ("backend/alembic.ini" in files) == (profile != "minimal")
     assert "BACKEND_HOST_PORT=8521" in files[".env"]
     assert not any(p.startswith((".git/", ".sema/", ".venv/")) for p in files)
+    assert files["AGENTS.md"] == Path("AGENTS.md").read_text(encoding="utf8")
+    for tree in (".codex", ".claude", ".cursor"):
+        rules = list((Path(tree) / "rules").glob("*"))
+        assert rules, tree
+        for rule in rules:
+            if rule.is_file():
+                assert files[rule.as_posix()] == rule.read_text(encoding="utf8")
     assert "tools/new_project.py" not in files
     assert "backend/tests/smoke/test_generation.py" not in files
     assert all(p == "data/.gitkeep" for p in files if p.startswith("data/"))
