@@ -30,3 +30,6 @@ uv run alembic -c backend/alembic.ini upgrade head
 async def get_user(db: AsyncSession, uid: int):
     return await db.execute(text("SELECT * FROM users WHERE id = :id"), {"id": uid})
 ```
+## Transactions
+Use DbSession with function scope in dependencies. Repositories flush only.
+Background tasks own their transaction. Audit denials independently.

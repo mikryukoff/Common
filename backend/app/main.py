@@ -1,20 +1,24 @@
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.api.exception_handlers import register_exception_handlers
+from backend.app.api.middleware.cache_control import register_cache_control
+from backend.app.api.middleware.request_logging import request_logging
 from backend.app.api.routers.admin import router as admin_router
 from backend.app.api.routers.auth import router as auth_router
 from backend.app.api.routers.health import router as health_router
+from backend.app.api.schemas.error_response import ErrorResponse
+from backend.app.application.health import check_ready
 from backend.app.application.security.bootstrap_admin import ensure_admin_user_from_env
-from backend.app.config import load_config
+from backend.app.config import get_config
+from backend.app.infrastructure.db.database import close_database
 from backend.app.shared.logging_config import (
     get_logger,
-    get_structured_logger,
     setup_logger,
 )
 
@@ -26,56 +30,34 @@ FRONTEND_DIR = BASE_DIR / "frontend"
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logger()
     log = get_logger()
-    await ensure_admin_user_from_env()
-    log.info("App startup completed. frontend_dir={}", FRONTEND_DIR)
-    yield
-    log.info("App shutdown")
+    try:
+        await check_ready()
+        await ensure_admin_user_from_env()
+        log.info("App startup completed")
+        yield
+    finally:
+        await close_database()
+        log.info("App shutdown")
 
 
 def create_app() -> FastAPI:
-    config = load_config()
+    config = get_config()
     application = FastAPI(
         title=config.app.project_name,
         version=config.app.version,
         lifespan=lifespan,
+        responses={
+            code: {"model": ErrorResponse}
+            for code in (400, 401, 403, 404, 409, 422, 429, 500, 503)
+        },
     )
 
-    def _is_frontend_static_path(path: str) -> bool:
-        if path in {"/", "/index.html"}:
-            return True
-        if path.startswith("/js/") or path.startswith("/css/"):
-            return True
-        return path.endswith(".html")
-
-    @application.middleware("http")
-    async def frontend_cache_control_middleware(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        response = await call_next(request)
-        if request.method in {"GET", "HEAD"} and _is_frontend_static_path(
-            request.url.path
-        ):
-            response.headers["Cache-Control"] = (
-                "no-store, no-cache, must-revalidate, max-age=0"
-            )
-            response.headers["Pragma"] = "no-cache"
-            response.headers["Expires"] = "0"
-        return response
-
-    @application.middleware("http")
-    async def structured_logging_middleware(
-        request: Request,
-        call_next: Callable[[Request], Awaitable[Response]],
-    ) -> Response:
-        middleware = getattr(application.state, "_structured_logging_middleware", None)
-        if middleware is None:
-            middleware = get_structured_logger().make_middleware()
-            application.state._structured_logging_middleware = middleware
-        return await middleware(request, call_next)
+    register_cache_control(application)
+    application.middleware("http")(request_logging)
 
     register_exception_handlers(application)
     application.include_router(health_router)
+
     application.include_router(auth_router)
     application.include_router(admin_router)
 

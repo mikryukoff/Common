@@ -1,0 +1,17 @@
+services:
+  db-test:
+    image: mysql:8.0
+    environment:
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+      MYSQL_DATABASE: common_test
+      MYSQL_USER: common_test
+      MYSQL_PASSWORD: ${COMMON_TEST_PASSWORD:?Set COMMON_TEST_PASSWORD}
+    ports:
+      - "127.0.0.1:${COMMON_TEST_PORT:-33617}:3306"
+    tmpfs:
+      - /var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -ucommon_test common_test -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 3s
+      retries: 40

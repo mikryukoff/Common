@@ -31,6 +31,8 @@ class AuditRepository:
 
     async def list_recent(self, *, limit: int = 100) -> list[AuditLogORM]:
         result = await self._session.execute(
-            select(AuditLogORM).order_by(AuditLogORM.timestamp.desc()).limit(limit)
+            select(AuditLogORM)
+            .order_by(AuditLogORM.timestamp.desc(), AuditLogORM.id.desc())
+            .limit(limit)
         )
         return list(result.scalars())

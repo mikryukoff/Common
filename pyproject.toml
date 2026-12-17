@@ -20,8 +20,10 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "mypy>=2.5.0",
     "pytest>=8.4.2",
     "pytest-asyncio>=1.2.0",
+    "pytest-cov>=7.1.0",
     "ruff>=0.13.0",
 ]
 
@@ -54,3 +56,10 @@ ban-relative-imports = "parents"
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "requests".msg = "Use httpx."
 "urllib.request".msg = "Use httpx."
+
+[tool.mypy]
+python_version = "3.13"
+explicit_package_bases = true
+check_untyped_defs = true
+warn_unused_ignores = true
+files = ["backend/app"]

@@ -4,15 +4,13 @@ services:
   db:
     image: mysql:8.0
     restart: unless-stopped
-    env_file:
-      - .env
     environment:
       MYSQL_DATABASE: ${DB_NAME}
       MYSQL_USER: ${DB_USER}
       MYSQL_PASSWORD: ${DB_PASSWORD}
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
     ports:
-      - "127.0.0.1:3306:3306"
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3306}:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -37,7 +35,7 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${ADMINER_HOST_PORT:-8080}:8080"
     networks:
       - app-network
 
@@ -46,13 +44,51 @@ services:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
-    env_file:
-      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: "3306"
+      PROJECT_NAME: ${PROJECT_NAME}
+      VERSION: ${VERSION}
+      ENVIRONMENT: ${ENVIRONMENT}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
+      DB_POOL_TIMEOUT: ${DB_POOL_TIMEOUT:-10}
+      DB_NAME: ${DB_NAME}
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      LOGS_OUTPUT_PATH: ${LOGS_OUTPUT_PATH}
+      DATA_BASE_PATH: ${DATA_BASE_PATH}
+      UPLOADS_PATH: ${UPLOADS_PATH}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      JWT_CHANGE_PASSWORD_SECRET: ${JWT_CHANGE_PASSWORD_SECRET}
+      FILE_ENCRYPTION_KEY: ${FILE_ENCRYPTION_KEY}
+      JWT_ACCESS_TTL_MIN: ${JWT_ACCESS_TTL_MIN}
+      JWT_REFRESH_TTL_DAYS: ${JWT_REFRESH_TTL_DAYS}
+      JWT_CHANGE_PASSWORD_TTL_MIN: ${JWT_CHANGE_PASSWORD_TTL_MIN}
+      LOGIN_ATTEMPTS_LIMIT: ${LOGIN_ATTEMPTS_LIMIT}
+      LOGIN_WINDOW_MIN: ${LOGIN_WINDOW_MIN}
+      LOGIN_BLOCK_MIN: ${LOGIN_BLOCK_MIN}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE}
+      AUTH_COOKIE_SAMESITE: ${AUTH_COOKIE_SAMESITE}
+      BOOTSTRAP_ENABLED: ${BOOTSTRAP_ENABLED:-true}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD}
+      BOOTSTRAP_ADMIN_ROLE: ${BOOTSTRAP_ADMIN_ROLE}
+      BOOTSTRAP_ADMIN_IS_ACTIVE: ${BOOTSTRAP_ADMIN_IS_ACTIVE}
+      BOOTSTRAP_ADMIN_RESET_PASSWORD_ON_START: ${BOOTSTRAP_ADMIN_RESET_PASSWORD_ON_START}
+      AUTH_RUNTIME_ID: ${AUTH_RUNTIME_ID:-}
+      FORCE_RELOGIN_ON_RESTART: ${FORCE_RELOGIN_ON_RESTART}
+      ALLOW_PASSWORD_GENERATOR_ENDPOINT: ${ALLOW_PASSWORD_GENERATOR_ENDPOINT}
+      TEMP_PASSWORD_LEN: ${TEMP_PASSWORD_LEN}
+      RUN_MIGRATIONS: ${RUN_MIGRATIONS}
+      LOG_BODY_ENABLED: ${LOG_BODY_ENABLED}
+      LOG_VERBOSE_HTTP: ${LOG_VERBOSE_HTTP}
     depends_on:
       db:
         condition: service_healthy
     ports:
-      - "127.0.0.1:8001:8000"
+      - "127.0.0.1:${BACKEND_HOST_PORT:-8001}:8000"
     volumes:
       # data/ includes LOGS_OUTPUT_PATH=data/logs (security audit jsonl).
       - ./data:/app/data

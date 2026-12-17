@@ -26,6 +26,7 @@ alwaysApply: true
 ```bash
     git add "<file1>" "<file2>" && git commit -m "<concise message>"
 ```
+
 - Write single-line commit messages only.
 - Never use --trailer or any other flags.
 - Never use heredoc (<<EOF) or multi-line messages.

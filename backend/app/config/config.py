@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from functools import lru_cache
 
 from environs import Env
 
@@ -20,7 +21,10 @@ class Database:
     user: str
     password: str
     db_name: str
-    db_port: str
+    db_port: int
+    pool_size: int
+    max_overflow: int
+    pool_timeout: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +62,7 @@ class Security:
     auth_cookie_secure: bool
     auth_cookie_samesite: str
     allow_password_generator_endpoint: bool
+    bootstrap_enabled: bool
     bootstrap_admin_username: str
     bootstrap_admin_password: str
     bootstrap_admin_role: str
@@ -88,7 +93,7 @@ _DEFAULT_SECRET_VALUES = {
 
 def _is_production_environment(environment: str) -> bool:
     env = (environment or "").strip().lower()
-    return env in {"prod", "production"}
+    return env in {"prod", "production", "staging"}
 
 
 def _validate_prod_security(config: Config) -> None:
@@ -102,10 +107,14 @@ def _validate_prod_security(config: Config) -> None:
         "FILE_ENCRYPTION_KEY": config.security.file_encryption_key,
         "BOOTSTRAP_ADMIN_PASSWORD": config.security.bootstrap_admin_password,
     }
+    if not config.security.bootstrap_enabled:
+        secret_checks.pop("BOOTSTRAP_ADMIN_PASSWORD")
     weak_vars = [
         key
         for key, value in secret_checks.items()
-        if value == _DEFAULT_SECRET_VALUES[key]
+        if value.strip() == _DEFAULT_SECRET_VALUES[key]
+        or len(value.strip()) < (12 if key == "BOOTSTRAP_ADMIN_PASSWORD" else 32)
+        or len(set(value.strip())) < 8
     ]
     if weak_vars:
         joined = ", ".join(sorted(weak_vars))
@@ -113,6 +122,15 @@ def _validate_prod_security(config: Config) -> None:
             f"Production startup blocked: insecure default secrets detected ({joined})."
         )
 
+    if len(set(secret_checks.values())) != len(secret_checks):
+        raise ValueError("Secrets must be distinct")
+    if config.logger.log_body_enabled or config.logger.log_verbose_http:
+        raise ValueError("Debug HTTP logs forbidden in production")
+    if (
+        not config.database.password.strip()
+        or config.database.password == "change-me-db-password"
+    ):
+        raise ValueError("Set DB_PASSWORD")
     if config.security.bootstrap_admin_reset_password_on_start:
         raise ValueError(
             "Production startup blocked: "
@@ -139,7 +157,8 @@ def load_config(path: str | None = None) -> Config:
     """Читает `.env` и собирает типизированный конфиг."""
 
     env = Env()
-    env.read_env(path)
+    if path != "":
+        env.read_env(path)
 
     app_environment = env("ENVIRONMENT", "production").strip().lower() or ("production")
     is_production = _is_production_environment(app_environment)
@@ -166,7 +185,10 @@ def load_config(path: str | None = None) -> Config:
             user=env("DB_USER"),
             password=env("DB_PASSWORD"),
             db_name=env("DB_NAME"),
-            db_port=env("DB_PORT"),
+            db_port=env.int("DB_PORT", 3306),
+            pool_size=env.int("DB_POOL_SIZE", 5),
+            max_overflow=env.int("DB_MAX_OVERFLOW", 10),
+            pool_timeout=env.int("DB_POOL_TIMEOUT", 10),
         ),
         logger=Logger(
             # Align with ./data:/app/data — not a separate ./logs mount.
@@ -205,6 +227,7 @@ def load_config(path: str | None = None) -> Config:
             auth_cookie_secure=auth_cookie_secure,
             auth_cookie_samesite=auth_cookie_samesite,
             allow_password_generator_endpoint=(allow_password_generator_endpoint),
+            bootstrap_enabled=env.bool("BOOTSTRAP_ENABLED", True),
             bootstrap_admin_username=env("BOOTSTRAP_ADMIN_USERNAME", "admin"),
             bootstrap_admin_password=env(
                 "BOOTSTRAP_ADMIN_PASSWORD",
@@ -214,10 +237,45 @@ def load_config(path: str | None = None) -> Config:
             bootstrap_admin_is_active=env.bool("BOOTSTRAP_ADMIN_IS_ACTIVE", True),
             bootstrap_admin_reset_password_on_start=env.bool(
                 "BOOTSTRAP_ADMIN_RESET_PASSWORD_ON_START",
-                False if is_production else True,
+                False,
             ),
-            force_relogin_on_restart=env.bool("FORCE_RELOGIN_ON_RESTART", True),
+            force_relogin_on_restart=env.bool("FORCE_RELOGIN_ON_RESTART", False),
         ),
     )
+    sec, db = config.security, config.database
+    if app_environment not in {
+        "production",
+        "prod",
+        "development",
+        "dev",
+        "test",
+        "local",
+        "staging",
+    }:
+        raise ValueError("Unknown ENVIRONMENT")
+    if sec.bootstrap_admin_role not in {"admin", "user"}:
+        raise ValueError("Unknown bootstrap role")
+    if (
+        not 1 <= db.db_port <= 65535
+        or db.max_overflow < 0
+        or min(
+            db.pool_size,
+            db.pool_timeout,
+            sec.jwt_access_ttl_min,
+            sec.jwt_refresh_ttl_days,
+            sec.jwt_change_password_ttl_min,
+            sec.login_attempts_limit,
+            sec.login_window_min,
+            sec.login_block_min,
+        )
+        < 1
+        or not 12 <= sec.temp_password_len <= 255
+    ):
+        raise ValueError("Invalid port, TTL or limit")
     _validate_prod_security(config)
     return config
+
+
+@lru_cache(maxsize=1)
+def get_config() -> Config:
+    return load_config()

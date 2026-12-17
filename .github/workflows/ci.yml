@@ -1,0 +1,47 @@
+name: Common checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv lock --check
+      - run: uv sync --locked --group dev
+      - run: uv run ruff check backend tools
+      - run: uv run ruff format --check backend tools
+      - run: uv run mypy
+      - run: uv run python -m tools.sync_rules --check
+      - run: uv run pytest -q -m "not integration"
+      - run: uvx pip-audit --path .venv/lib/python3.13/site-packages
+  mysql:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --group dev
+      - run: uv run python -m tools.check_mysql
+  generation:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        profile: [minimal, api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run python -m tools.new_project sample --parent "$RUNNER_TEMP" --profile ${{ matrix.profile }}
+      - name: Build and start generated service
+        run: |
+          cd "$RUNNER_TEMP/sample"
+          docker compose config -q
+          docker compose up -d --build --wait --wait-timeout 150
+          curl -fsS http://127.0.0.1:8001/ready
+          docker compose down -v
+      - if: matrix.profile != 'minimal'
+        run: |
+          cd "$RUNNER_TEMP/sample"
+          uv run python -m tools.new_feature product
+          uv run mypy
+          uv run pytest -q

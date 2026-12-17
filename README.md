@@ -1,98 +1,162 @@
 # Common
 
-Шаблон FastAPI-проекта со слоистой архитектурой. Копируйте репозиторий как
-заготовку для новых сервисов.
+Шаблон для Python 3.13, FastAPI и uv. Полный профиль включает асинхронную
+SQLAlchemy, MySQL 8, Alembic, авторизацию через httpOnly cookies,
+администрирование и статический frontend. Правила проекта собраны в
+[AGENTS.md](AGENTS.md).
 
-- Для агентов: [`AGENTS.md`](AGENTS.md)
-- Cursor rules: [`.cursor/rules/`](.cursor/rules/)
+## Создание проекта
 
-## Стек
-
-- Python 3.13, `uv`, FastAPI, Uvicorn
-- MySQL 8 + SQLAlchemy async (`aiomysql`) + Alembic
-- Auth: httpOnly cookies (access/refresh JWT)
-- Frontend: статика в `frontend/`, раздаётся FastAPI
-
-## Новый проект из шаблона
-
-1. Скопируйте каталог Common в новый репозиторий (или `git clone` и смените
-   remote).
-2. В `pyproject.toml` задайте `name` и `description` проекта.
-3. В `.env` (из `.env.example`):
-   - `PROJECT_NAME`, `DB_*`, секреты JWT
-   - для локального uvicorn без Docker: `DB_HOST=localhost`
-   - `COMPOSE_PROJECT_NAME=myapp` — чтобы несколько проектов не конфликтовали
-4. При необходимости поправьте `frontend/` (название в `index.html`).
-5. Добавьте доменные модели, сервисы, роутеры и Alembic-ревизии.
-6. MCP (опционально): `cp .cursor/mcp.json.example .cursor/mcp.json` и настройте.
+Из корня Common выполните команду. По умолчанию проект появится рядом с Common.
 
 ```bash
-cp .env.example .env
-# отредактируйте .env
-uv sync --group dev
-uv run pytest -q
-docker compose up -d --build
+uv run python -m tools.new_project my-service --profile web --backend-port 8010 --db-port 3310 --adminer-port 8090
 ```
 
-## Быстрый старт (локально)
+| Профиль | Что получит проект |
+| --- | --- |
+| `minimal` | FastAPI, конфигурация, логирование, ошибки, Docker, тесты и CI. Запускается без MySQL |
+| `api` | Дополнительно MySQL, Alembic, репозитории и генератор модулей. Для авторизации добавьте `--auth` |
+| `web` | API с авторизацией, роли, аудит, статика и возможность запустить Adminer |
+
+Параметр `--parent` задаёт родительский каталог. `--dry-run` показывает назначение
+без записи. Доступны `--jobs` для пакета фоновых задач, `--file-encryption` для
+сервиса шифрования и `--adminer` для профиля Compose `tools` в API с БД.
+В профилях с авторизацией шифрование уже включено. Очередь задач не устанавливается.
+
+Генератор берёт только файлы из [списка шаблона](tools/template_files.txt).
+При добавлении компонентов Common обновляйте этот список. Локальные данные,
+окружение, Git-история и секреты не копируются. Создаются отдельные Git, `.env`,
+`.venv` и lock-файл. Генератор запускает Ruff, mypy и тесты без MySQL.
+Существующий каталог не перезаписывается. Если установка зависимостей прервётся,
+перейдите в созданный каталог и завершите проверки вручную.
 
 ```bash
-cp .env.example .env
-uv sync --group dev
-uv run uvicorn backend.app.main:app --reload --host 0.0.0.0 --port 8000
+cd ../my-service
+docker compose up -d --build --wait
 ```
 
-Нужен доступный MySQL (`DB_*` в `.env`). Без БД поднимутся только статика и
-`/health`; bootstrap-админ и auth требуют MySQL.
+Для примера выше откройте [Swagger UI](http://127.0.0.1:8010/docs).
+Начальные реквизиты администратора доступны в локальном `.env`.
+Не включайте этот файл в Git. Используйте отдельные порты для каждого проекта.
+У сгенерированных проектов данные приложения и БД хранятся в именованных томах.
 
-- UI: http://localhost:8000/
-- OpenAPI: http://localhost:8000/docs
-- Health: http://localhost:8000/health
+## Первый модуль
 
-Bootstrap-админ создаётся при старте из `BOOTSTRAP_ADMIN_*`.
-
-## Docker
+В профиле с БД сначала запустите MySQL и обновите схему.
+Генератор предназначен для стандартной структуры Common.
 
 ```bash
-cp .env.example .env
-# задайте пароли и секреты; COMPOSE_PROJECT_NAME=myapp
-docker compose up -d --build
+docker compose up -d db --wait
+uv run alembic -c backend/alembic.ini upgrade head
+uv run python -m tools.new_feature product --dry-run
+uv run python -m tools.new_feature product
+uv run alembic -c backend/alembic.ini revision --autogenerate -m "add product"
 ```
 
-- Backend снаружи: `127.0.0.1:8001` (под Nginx)
-- Adminer: `docker compose --profile tools up -d`
-- Миграции: `RUN_MIGRATIONS=true` в `.env` (entrypoint)
-
-## Тесты
+Проверьте сгенерированную ревизию перед применением. При работе с данными
+обязательно убедитесь в правильности целевой БД.
 
 ```bash
-uv sync --group dev
+uv run alembic -c backend/alembic.ini upgrade head
+uv run alembic -c backend/alembic.ini check
 uv run pytest -q
 ```
 
-Юнит-тесты не требуют живой MySQL.
+Команда создаёт доменную модель, ORM, репозиторий, сервис, схему, DI,
+`GET /product/{item_id}` и тесты. Новая таблица пуста. При отсутствии записи
+ответ будет `404`. В профиле с auth требуется вход. Операции записи и правила
+предметной области добавляет разработчик. Повторный запуск с тем же именем
+отклоняется. После добавления модуля пересоберите образ приложения.
 
-## Структура
+## Запуск самого Common
 
+Создайте локальный `.env` из `.env.example`, если его ещё нет. Замените
+учебные пароли и секреты, задайте уникальное имя Compose.
+Для локального Uvicorn укажите `DB_HOST=127.0.0.1` и `DB_PORT`, равный
+`MYSQL_HOST_PORT`. Внутри Compose приложение подключается к `db:3306`.
+
+```bash
+uv sync --locked --group dev
+docker compose up -d db --wait
+uv run alembic -c backend/alembic.ini upgrade head
+uv run uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-backend/app/api/            # роутеры, схемы, DI, exception handlers
-backend/app/application/    # use-case сервисы, jobs
-backend/app/domain/         # чистая бизнес-логика
-backend/app/infrastructure/ # БД, репозитории, файлы
-backend/app/security/       # JWT/cookies, пароли, rate limit
-backend/app/config/         # load_config() из .env
-backend/app/shared/         # логирование, ошибки, пути
-frontend/                   # html + js + css
-deploy/                     # nginx example
+
+Для запуска целиком в контейнерах используйте `docker compose up -d --build --wait`.
+Если `RUN_MIGRATIONS=true`, entrypoint применит ревизии перед запуском.
+При нескольких репликах примените их один раз отдельным шагом развёртывания.
+Common монтирует `./data`. На Linux предоставьте пользователю контейнера
+`appuser` права на запись в этот каталог. Adminer запускается командой
+`docker compose --profile tools up -d adminer`.
+
+| HTTP | Назначение |
+| --- | --- |
+| `/` | Интерфейс входа в web |
+| `/docs` | OpenAPI |
+| `/health` | Процесс обрабатывает запросы |
+| `/ready` | Проверка обязательных зависимостей, при отказе БД возвращается 503 |
+| `/version` | Версия из конфигурации |
+
+Порт локального Uvicorn по умолчанию 8000, backend в Compose доступен на
+`127.0.0.1:8001`. В профилях с БД запуск требует доступной MySQL.
+Web проверяет также доступность таблицы сессий до приёма запросов.
+
+## Обновление и безопасность
+
+- Перед обновлением с `001_users_audit` сделайте резервную копию. Ревизия
+  `e2bfbaf7bfd5` удаляет столбец `users.temporary_password`. Откат создаст
+  пустой столбец. Хеши сохраняются. Старые JWT требуют повторного входа.
+- `BOOTSTRAP_ENABLED=true` создаёт отсутствующего администратора.
+  Существующие роль, статус и пароль при запуске сохраняются.
+  Оставьте `BOOTSTRAP_ADMIN_RESET_PASSWORD_ON_START=false`.
+  Для восстановления из доверенного терминала запустите
+  `uv run python -m backend.scripts.manage reset-admin`. Команда меняет пароль
+  существующей bootstrap-записи, активирует её, возвращает роль admin
+  и отзывает сессии. Проверьте имя учётной записи перед выполнением.
+- При создании пользователя временный пароль возвращается один раз.
+  Вход с ним даёт `403` с `change_password_token`. Передайте его и новый
+  пароль в `POST /auth/change-password`, затем войдите снова.
+- JWT-пара связана с записью в MySQL. Refresh заменяет пару, logout отзывает
+  сессию. Смена пароля, роли или активности отзывает все сессии пользователя.
+  Настройте периодическую очистку самостоятельно через
+  `uv run python -m backend.scripts.manage prune`.
+- По умолчанию `FORCE_RELOGIN_ON_RESTART=false`. Для принудительного выхода
+  при рестарте задайте `true`. В этом режиме всем процессам одного развёртывания
+  нужен одинаковый `AUTH_RUNTIME_ID`, меняющийся при следующем развёртывании.
+  Docker entrypoint даёт общий ID процессам одного контейнера.
+- В production настройте HTTPS и `AUTH_COOKIE_SECURE=true`, выключите
+  `LOG_BODY_ENABLED`, `LOG_VERBOSE_HTTP` и генератор паролей, если он не нужен.
+  Для ключей используйте независимые криптографически случайные значения длиной
+  минимум 32 символа. У bootstrap-пароля минимум 12 символов. Смена ключа
+  шифрования файлов требует отдельного плана переноса данных.
+- Список пользователей поддерживает `offset` и `limit` от 1 до 200 для
+  размера страницы. По умолчанию возвращается 50 записей с позиции 0.
+
+## Проверки и архитектура
+
+```bash
+uv lock --check
+uv run ruff check backend tools
+uv run ruff format --check backend tools
+uv run mypy
+uv run python -m tools.sync_rules --check
+uv run pytest -q -m "not integration"
+uv run python -m tools.check_mysql
 ```
 
-Правило зависимостей: `api → application → domain ← infrastructure`.
+Последняя команда использует Docker, отдельный Compose-проект, случайный пароль
+и временную БД `common_test` на `127.0.0.1:33617`. Порт меняется через
+`--port`. Она применяет обе ревизии, запускает `alembic check` и полный pytest
+с порогом покрытия 80%, затем убирает тестовые ресурсы. Для обычного запуска
+без этой БД интеграционные тесты пропускаются.
 
-## Новый endpoint
+HTTP-слой вызывает `application/services`, правила предметной области находятся
+в `domain`, SQL выполняют репозитории `infrastructure`. В HTTP-сценариях
+используйте общую `DbSession`. Репозитории вызывают `flush`, транзакция завершается
+до отправки ответа. Изменения и обязательный аудит фиксируются вместе.
+Аудит отказов использует отдельную транзакцию.
 
-1. Схема в `backend/app/api/schemas/`
-2. Хендлер в `backend/app/api/routers/`
-3. Логика в `backend/app/application/`
-4. БД через репозиторий в `infrastructure/`
-5. Сборка сервисов в `api/dependencies.py`
-6. При смене схемы БД — Alembic-ревизия
+Проверки зависимостей слоёв находятся в `backend/tests/architecture`.
+После редактирования `.codex/rules` выполните `uv run python -m tools.sync_rules`
+и проверьте изменения в деревьях Claude и Cursor.

@@ -10,12 +10,13 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+import backend.app.infrastructure.db.models  # noqa: F401
 from backend.app.infrastructure.db.database import Base, build_database_url
-from backend.app.infrastructure.db.models import AuditLogORM, UserORM  # noqa: F401
 
 config = context.config
 config.set_main_option(
-    "sqlalchemy.url", build_database_url().render_as_string(hide_password=False)
+    "sqlalchemy.url",
+    build_database_url().render_as_string(hide_password=False).replace("%", "%%"),
 )
 
 if config.config_file_name is not None:

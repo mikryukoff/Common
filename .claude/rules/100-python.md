@@ -6,12 +6,14 @@ paths:
 # Python Standards
 
 ## Imports
+
 - Use absolute imports from repo root: `backend.app.*`.
 - Relative imports (`from .x import Y`) are allowed only for re-exports in a
   package's `__init__.py`; never use `..`.
 - Group imports in order: stdlib, third-party, local.
 
 ## Logging
+
 - Use `backend.app.shared.logging_config.get_logger()` only
   (`get_logger(__name__)` binds `module` into structured JSON).
 - The logging stack is loguru. Never use `print`, `logging.getLogger` or
@@ -36,6 +38,7 @@ paths:
   validation only, and only when those flags allow body content.
 
 ## Errors
+
 - Subclass `ApplicationError` for all application errors.
 - Base classes live in `shared/exceptions.py`; domain-specific errors in
   `application/exceptions.py`.
@@ -47,6 +50,7 @@ paths:
 - Never return a raw `dict` instead of `ErrorResponse`.
 
 ## Examples
+
 ```python
 # Correct
 from pathlib import Path

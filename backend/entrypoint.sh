@@ -29,5 +29,10 @@ else
   echo "Skipping migrations (RUN_MIGRATIONS!=true)"
 fi
 
+# All workers spawned by one server share the same startup epoch.
+if [ -z "$AUTH_RUNTIME_ID" ]; then
+  AUTH_RUNTIME_ID=$(python -c 'import uuid,sys; sys.stdout.write(str(uuid.uuid4()))')
+  export AUTH_RUNTIME_ID
+fi
 echo "Starting application..."
 exec "$@"

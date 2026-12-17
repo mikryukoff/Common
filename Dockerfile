@@ -17,7 +17,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --locked --no-install-project --no-dev
 
-COPY . .
+COPY pyproject.toml uv.lock README.md ./
+COPY backend/ ./backend/
+COPY frontend/ ./frontend/
 
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --no-dev
@@ -48,6 +50,7 @@ ENV PYTHONPATH=/app \
 RUN sed -i 's/\r$//' /app/backend/entrypoint.sh \
     && chmod +x /app/backend/entrypoint.sh
 
+RUN install -d -o appuser -g appuser /app/data
 USER appuser
 
 EXPOSE 8000

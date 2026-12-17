@@ -3,9 +3,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 
+from backend.app.api.cookies import clear_auth_cookies, set_auth_cookies
 from backend.app.api.dependencies import (
     get_auth_service,
-    get_config,
     get_current_user,
     get_current_user_optional,
     require_roles,
@@ -21,26 +21,26 @@ from backend.app.api.schemas.auth import (
     OkResponse,
     RefreshResponse,
 )
-from backend.app.application.auth_service import (
+from backend.app.application.exceptions import UnauthorizedError
+from backend.app.application.services.auth_service import (
     AuthService,
     ForcePasswordChange,
     LoginSuccess,
 )
-from backend.app.application.exceptions import ForbiddenError, UnauthorizedError
-from backend.app.config import Config
 from backend.app.domain.models.user import UserRole
 from backend.app.infrastructure.db.models.user import UserORM
-from backend.app.security.passwords import generate_temporary_password
 from backend.app.security.tokens import (
     REFRESH_COOKIE_NAME,
-    clear_auth_cookies,
-    set_auth_cookies,
 )
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
-@router.post("/login", response_model=LoginSuccessResponse)
+@router.post(
+    "/login",
+    response_model=LoginSuccessResponse,
+    responses={403: {"model": ForcePasswordResponse}},
+)
 async def login(
     payload: LoginRequest,
     response: Response,
@@ -96,9 +96,10 @@ async def refresh(
 
 @router.post("/logout", response_model=OkResponse)
 async def logout(
-    response: Response, config: Config = Depends(get_config)
+    request: Request, response: Response, auth: AuthService = Depends(get_auth_service)
 ) -> OkResponse:
-    clear_auth_cookies(response, cfg=config)
+    await auth.logout(request.cookies.get(REFRESH_COOKIE_NAME))
+    clear_auth_cookies(response, cfg=auth.config)
     return OkResponse()
 
 
@@ -132,11 +133,7 @@ async def change_password(
 
 @router.get("/generate-password", response_model=GeneratePasswordResponse)
 async def generate_password(
-    config: Config = Depends(get_config),
+    auth: AuthService = Depends(get_auth_service),
     _: UserORM = Depends(require_roles([UserRole.ADMIN])),
 ) -> GeneratePasswordResponse:
-    if not config.security.allow_password_generator_endpoint:
-        raise ForbiddenError("Password generator endpoint is disabled")
-    return GeneratePasswordResponse(
-        password=generate_temporary_password(config.security.temp_password_len)
-    )
+    return GeneratePasswordResponse(password=auth.generate_password())

@@ -6,6 +6,10 @@ build/
 dist/
 wheels/
 .pytest_cache/
+.mypy_cache/
+.coverage
+.env.*
+!.env.example
 .ruff_cache/
 
 # Virtual environments

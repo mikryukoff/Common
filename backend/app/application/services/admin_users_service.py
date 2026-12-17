@@ -8,8 +8,12 @@ from backend.app.application.security.audit_service import AuditService
 from backend.app.config import Config
 from backend.app.domain.models.user import UserRole
 from backend.app.infrastructure.db.models.user import UserORM
-from backend.app.infrastructure.repositories.user_repository import UserRepository
-from backend.app.security.passwords import generate_temporary_password, hash_password
+from backend.app.infrastructure.repositories.session_repository import SessionRepository
+from backend.app.infrastructure.repositories.user_repository import (
+    DuplicateUsername,
+    UserRepository,
+)
+from backend.app.security.passwords import generate_temporary_password, hash_async
 
 
 class AdminUsersService:
@@ -19,15 +23,17 @@ class AdminUsersService:
         self,
         *,
         users: UserRepository,
+        sessions: SessionRepository,
         audit: AuditService,
         config: Config,
     ) -> None:
         self.users = users
+        self.sessions = sessions
         self.audit = audit
         self.config = config
 
-    async def list_users(self) -> list[UserORM]:
-        return await self.users.list_users()
+    async def list_users(self, *, offset: int, limit: int) -> list[UserORM]:
+        return await self.users.list_users(offset=offset, limit=limit)
 
     async def create_user(
         self,
@@ -44,12 +50,14 @@ class AdminUsersService:
         user = UserORM(
             username=username,
             role=role,
-            password_hash=hash_password(temporary),
-            temporary_password=temporary,
+            password_hash=await hash_async(temporary),
             force_password_change=True,
             is_active=True,
         )
-        await self.users.add(user)
+        try:
+            await self.users.add(user)
+        except DuplicateUsername as exc:
+            raise UsernameTakenError(username) from exc
         await self.audit.log(
             user_id=actor_id,
             action="user_created",
@@ -58,10 +66,11 @@ class AdminUsersService:
         return user, temporary
 
     async def set_role(self, *, user_id: int, role: UserRole, actor_id: int) -> UserORM:
-        user = await self.users.get_by_id(user_id)
+        user = await self.users.lock(user_id)
         if user is None:
             raise UserNotFoundError(user_id)
         user.role = role
+        await self.sessions.revoke_all(user_id)
         await self.users.flush()
         await self.audit.log(
             user_id=actor_id,
@@ -73,10 +82,11 @@ class AdminUsersService:
     async def set_active(
         self, *, user_id: int, is_active: bool, actor_id: int
     ) -> UserORM:
-        user = await self.users.get_by_id(user_id)
+        user = await self.users.lock(user_id)
         if user is None:
             raise UserNotFoundError(user_id)
         user.is_active = is_active
+        await self.sessions.revoke_all(user_id)
         await self.users.flush()
         await self.audit.log(
             user_id=actor_id,

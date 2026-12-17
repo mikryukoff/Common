@@ -1,51 +1,22 @@
-from __future__ import annotations
+from typing import Protocol
 
-from collections import defaultdict, deque
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-
-from backend.app.config import Config
-from backend.app.shared.exceptions import TooManyRequestsError
+from backend.app.config.config import Security
 
 
-@dataclass
-class LoginLimiterState:
-    attempts: deque[datetime]
-    blocked_until: datetime | None = None
+class Window(Protocol):
+    started: int
+    attempts: int
+    blocked_until: int
 
 
-class LoginRateLimiter:
-    """Ограничение частоты логина по IP (in-memory)."""
-
-    def __init__(self) -> None:
-        self._state: dict[str, LoginLimiterState] = defaultdict(
-            lambda: LoginLimiterState(attempts=deque())
-        )
-
-    def _now(self) -> datetime:
-        return datetime.now(tz=UTC)
-
-    def check(self, *, ip: str, cfg: Config) -> None:
-        state = self._state[ip]
-        now = self._now()
-        if state.blocked_until and state.blocked_until > now:
-            raise TooManyRequestsError("Too many login attempts. Try again later.")
-
-        window_start = now - timedelta(minutes=cfg.security.login_window_min)
-        while state.attempts and state.attempts[0] < window_start:
-            state.attempts.popleft()
-
-    def mark_failure(self, *, ip: str, cfg: Config) -> None:
-        state = self._state[ip]
-        now = self._now()
-        state.attempts.append(now)
-        if len(state.attempts) >= cfg.security.login_attempts_limit:
-            state.blocked_until = now + timedelta(minutes=cfg.security.login_block_min)
-
-    def mark_success(self, *, ip: str) -> None:
-        state = self._state[ip]
-        state.attempts.clear()
-        state.blocked_until = None
-
-
-login_rate_limiter = LoginRateLimiter()
+def reserve_attempt(window: Window, security: Security, now: int) -> bool:
+    """Apply a fixed window while the caller holds the row lock."""
+    if window.blocked_until > now:
+        return False
+    if window.blocked_until or now - window.started >= 60 * security.login_window_min:
+        window.started = now
+        window.attempts = window.blocked_until = 0
+    window.attempts += 1
+    if window.attempts >= security.login_attempts_limit:
+        window.blocked_until = now + 60 * security.login_block_min
+    return True

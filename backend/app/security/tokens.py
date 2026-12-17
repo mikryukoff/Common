@@ -4,11 +4,10 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
-
-from fastapi import Response
 
 from backend.app.config import Config
 from backend.app.shared.exceptions import UnauthorizedError
@@ -16,6 +15,10 @@ from backend.app.shared.exceptions import UnauthorizedError
 ACCESS_COOKIE_NAME = "access_token"
 REFRESH_COOKIE_NAME = "refresh_token"
 _RUNTIME_SESSION_ID = str(uuid.uuid4())
+
+
+def _runtime_id() -> str:
+    return os.getenv("AUTH_RUNTIME_ID") or _RUNTIME_SESSION_ID
 
 
 def _build_payload(
@@ -78,12 +81,15 @@ def create_access_token(
     cfg: Config,
     *,
     username: str | None = None,
+    grant: str | None = None,
 ) -> str:
     extra: dict[str, Any] = {}
+    if grant:
+        extra["grant"] = grant
     if username:
         extra["username"] = username
     if _force_relogin_on_restart(cfg):
-        extra["sid"] = _RUNTIME_SESSION_ID
+        extra["sid"] = _runtime_id()
     payload = _build_payload(
         user_id=user_id,
         role=role,
@@ -100,12 +106,15 @@ def create_refresh_token(
     cfg: Config,
     *,
     username: str | None = None,
+    grant: str | None = None,
 ) -> str:
     extra: dict[str, Any] = {}
+    if grant:
+        extra["grant"] = grant
     if username:
         extra["username"] = username
     if _force_relogin_on_restart(cfg):
-        extra["sid"] = _RUNTIME_SESSION_ID
+        extra["sid"] = _runtime_id()
     payload = _build_payload(
         user_id=user_id,
         role=role,
@@ -128,14 +137,14 @@ def create_change_password_token(user_id: int, cfg: Config) -> str:
 
 def decode_access_token(token: str, cfg: Config) -> dict[str, Any]:
     payload = _decode(token, cfg.security.jwt_access_secret, "access")
-    if _force_relogin_on_restart(cfg) and payload.get("sid") != _RUNTIME_SESSION_ID:
+    if _force_relogin_on_restart(cfg) and payload.get("sid") != _runtime_id():
         raise UnauthorizedError("Token expired")
     return payload
 
 
 def decode_refresh_token(token: str, cfg: Config) -> dict[str, Any]:
     payload = _decode(token, cfg.security.jwt_refresh_secret, "refresh")
-    if _force_relogin_on_restart(cfg) and payload.get("sid") != _RUNTIME_SESSION_ID:
+    if _force_relogin_on_restart(cfg) and payload.get("sid") != _runtime_id():
         raise UnauthorizedError("Token expired")
     return payload
 
@@ -162,56 +171,3 @@ def _decode(token: str, secret: str, expected_type: str) -> dict[str, Any]:
     if exp <= now:
         raise UnauthorizedError("Token expired")
     return payload
-
-
-def set_auth_cookies(
-    response: Response,
-    *,
-    access_token: str,
-    refresh_token: str,
-    cfg: Config,
-) -> None:
-    secure = bool(cfg.security.auth_cookie_secure)
-    samesite = str(cfg.security.auth_cookie_samesite).lower()
-    if samesite not in {"lax", "strict", "none"}:
-        samesite = "strict"
-
-    response.set_cookie(
-        key=ACCESS_COOKIE_NAME,
-        value=access_token,
-        httponly=True,
-        secure=secure,
-        samesite=samesite,
-        path="/",
-        max_age=cfg.security.jwt_access_ttl_min * 60,
-    )
-    response.set_cookie(
-        key=REFRESH_COOKIE_NAME,
-        value=refresh_token,
-        httponly=True,
-        secure=secure,
-        samesite=samesite,
-        path="/",
-        max_age=cfg.security.jwt_refresh_ttl_days * 24 * 60 * 60,
-    )
-
-
-def clear_auth_cookies(response: Response, cfg: Config | None = None) -> None:
-    secure = bool(cfg.security.auth_cookie_secure) if cfg is not None else True
-    samesite = (
-        str(cfg.security.auth_cookie_samesite).lower() if cfg is not None else "strict"
-    )
-    if samesite not in {"lax", "strict", "none"}:
-        samesite = "strict"
-    response.delete_cookie(
-        ACCESS_COOKIE_NAME,
-        path="/",
-        secure=secure,
-        samesite=samesite,
-    )
-    response.delete_cookie(
-        REFRESH_COOKIE_NAME,
-        path="/",
-        secure=secure,
-        samesite=samesite,
-    )

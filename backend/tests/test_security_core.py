@@ -3,6 +3,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import Response
 
+from backend.app.api.cookies import clear_auth_cookies, set_auth_cookies
 from backend.app.application.exceptions import UnauthorizedError
 from backend.app.security.file_encryption import FileEncryptionService
 from backend.app.security.passwords import (
@@ -11,13 +12,11 @@ from backend.app.security.passwords import (
     verify_password,
 )
 from backend.app.security.tokens import (
-    clear_auth_cookies,
     create_access_token,
     create_change_password_token,
     create_refresh_token,
     decode_access_token,
     decode_change_password_token,
-    set_auth_cookies,
 )
 
 

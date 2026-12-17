@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from backend.app.config import load_config
+from backend.app.config import get_config
 
 
 def _naive_utcnow() -> datetime:
@@ -34,7 +34,7 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 def build_database_url() -> URL:
     """Собирает URL MySQL с корректным экранированием пароля."""
 
-    config = load_config()
+    config = get_config()
     return URL.create(
         drivername="mysql+aiomysql",
         username=config.database.user,
@@ -51,6 +51,10 @@ def get_engine() -> AsyncEngine:
         _engine = create_async_engine(
             url=build_database_url(),
             pool_pre_ping=True,
+            hide_parameters=True,
+            pool_size=get_config().database.pool_size,
+            max_overflow=get_config().database.max_overflow,
+            pool_timeout=get_config().database.pool_timeout,
             pool_recycle=300,
         )
     return _engine
@@ -77,3 +81,11 @@ async def get_async_session() -> AsyncIterator[AsyncSession]:
         except Exception:
             await session.rollback()
             raise
+
+
+async def close_database() -> None:
+    global _engine, _session_factory
+    if _engine is not None:
+        await _engine.dispose()
+    _engine = None
+    _session_factory = None

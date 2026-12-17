@@ -3,6 +3,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.domain.models.user import UserRole
+from backend.app.security.passwords import validate_password
 
 
 class LoginRequest(BaseModel):
@@ -18,14 +19,7 @@ class ChangePasswordRequest(BaseModel):
     @field_validator("new_password")
     @classmethod
     def validate_new_password_strength(cls, value: str) -> str:
-        if not any(ch.islower() for ch in value):
-            raise ValueError("Пароль должен содержать хотя бы одну строчную букву")
-        if not any(ch.isupper() for ch in value):
-            raise ValueError("Пароль должен содержать хотя бы одну заглавную букву")
-        if not any(ch.isdigit() for ch in value):
-            raise ValueError("Пароль должен содержать хотя бы одну цифру")
-        if not any(ch in "!@#$%^&*()-_=+[]{};:,.<>?/\\|" for ch in value):
-            raise ValueError("Пароль должен содержать хотя бы один спецсимвол")
+        validate_password(value)
         return value
 
 
