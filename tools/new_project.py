@@ -218,7 +218,9 @@ def get_config()->Config:
         meta = re.sub(
             r'^    "(?:alembic|aiomysql|sqlalchemy).*\n', "", meta, flags=re.M
         )
-    if not (auth or file_encryption):
+    # MySQL 8 can require RSA during the first caching_sha2_password handshake,
+    # including when the application has no user authentication of its own.
+    if not (db or file_encryption):
         meta = re.sub(r'^    "cryptography.*\n', "", meta, flags=re.M)
     files["pyproject.toml"] = meta
     if web:

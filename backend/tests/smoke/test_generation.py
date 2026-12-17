@@ -1,6 +1,7 @@
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,24 @@ def test_generated_layout(profile: str) -> None:
     for path, code in files.items():
         if path.endswith(".py"):
             compile(code, path, "exec")
+
+
+@pytest.mark.parametrize(
+    ("profile", "file_encryption", "required"),
+    [
+        ("api", False, True),
+        ("web", False, True),
+        ("minimal", False, False),
+        ("minimal", True, True),
+    ],
+)
+def test_runtime_cryptography(
+    profile: str, file_encryption: bool, required: bool
+) -> None:
+    files = project(profile, file_encryption=file_encryption)
+    metadata = tomllib.loads(files["pyproject.toml"])
+    dependencies = metadata["project"]["dependencies"]
+    assert any(re.match(r"^cryptography\b", dep) for dep in dependencies) is required
 
 
 def test_generated_credentials_are_independent() -> None:

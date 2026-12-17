@@ -26,6 +26,7 @@ jobs:
   generation:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         profile: [minimal, api, web]
     steps:
@@ -33,12 +34,22 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv run python -m tools.new_project sample --parent "$RUNNER_TEMP" --profile ${{ matrix.profile }}
       - name: Build and start generated service
+        id: service
         run: |
           cd "$RUNNER_TEMP/sample"
           docker compose config -q
           docker compose up -d --build --wait --wait-timeout 150
           curl -fsS http://127.0.0.1:8001/ready
-          docker compose down -v
+      - name: Show generated backend startup errors
+        if: failure() && steps.service.outcome == 'failure'
+        run: |
+          cd "$RUNNER_TEMP/sample"
+          docker compose ps --all
+          docker compose logs --no-color --tail=200 backend
+      - name: Remove generated service
+        if: always() && steps.service.outcome != 'skipped'
+        working-directory: ${{ runner.temp }}/sample
+        run: docker compose down -v
       - if: matrix.profile != 'minimal'
         run: |
           cd "$RUNNER_TEMP/sample"
